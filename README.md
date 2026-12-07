@@ -24,7 +24,7 @@
 הטבלאות יושבות בפרויקט Supabase הקיים (של מעקב הכרטיסים) עם קידומת `vw_` – בלי לגעת בטבלאות האחרות.
 1. Supabase → הפרויקט → **SQL Editor** → הדביקו את כל `supabase/migrations/001_vw_schema.sql` → Run. (בטוח להריץ שוב.)
 2. **Authentication → URL Configuration → Redirect URLs**: הוסיפו `https://wienergil.github.io/voucher-wallet/**` (כדי שקישור אישור המייל יחזיר לאפליקציה).
-3. (אופציונלי, BuyMe ניסיוני) `supabase functions deploy vw-buyme-balance --project-ref wirjvhfdaaipdmmyxqdd`
+3. (אופציונלי, BuyMe ניסיוני) `supabase functions deploy vw-buyme-balance --project-ref znfjarxqjxseetugrzkn`
 
 ## התקנה בטלפונים
 **גיל (iPhone):** Safari → הכתובת → שיתוף ⬆️ → "הוספה למסך הבית" → פתיחה מהאייקון → הרשמה/התחברות במייל → "יצירת משק בית חדש" עם סיסמה משפחתית → הגדרות ⚙️ → "הזמנת בן/בת הזוג" → שליחת הקישור.
