@@ -12,6 +12,7 @@
 - "בדיקת יתרה באתר": מעתיק את הקוד ופותח את דף היתרה הרשמי; כשחוזרים – מציע לעדכן יתרה.
 - סה״כ זמין לפי ספק, חיפוש, סנכרון חי (Supabase Realtime) בין הטלפונים.
 - BuyMe – משיכת יתרה אוטומטית **ניסיונית**, כבויה כברירת מחדל (ראו למטה).
+- שחזור סיסמת התחברות: «שכחתי סיסמה» שולח קישור למייל; קישור שפג תוקפו מציג הודעה בעברית ומאפשר לשלוח קישור חדש.
 
 ## אבטחה
 - קוד, PIN, ברקוד והערות מוצפנים **בטלפון** (WebCrypto AES‑256‑GCM, מפתח PBKDF2‑SHA256 עם 600,000 איטרציות מסיסמה משפחתית). השרת שומר רק ciphertext + מטא-דאטה לא רגישה (ספק, שם, יתרה, תוקף, סטטוס).
@@ -21,10 +22,11 @@
 - ה-anon key ב-`app/config.js` ציבורי מעצם הגדרתו; אין סודות אחרים בריפו.
 
 ## התקנה חד-פעמית (Supabase)
-הטבלאות יושבות בפרויקט Supabase הקיים (של מעקב הכרטיסים) עם קידומת `vw_` – בלי לגעת בטבלאות האחרות.
-1. Supabase → הפרויקט → **SQL Editor** → הדביקו את כל `supabase/migrations/001_vw_schema.sql` → Run. (בטוח להריץ שוב.)
-2. **Authentication → URL Configuration → Redirect URLs**: הוסיפו `https://wienergil.github.io/voucher-wallet/**` (כדי שקישור אישור המייל יחזיר לאפליקציה).
-3. (אופציונלי, BuyMe ניסיוני) `supabase functions deploy vw-buyme-balance --project-ref znfjarxqjxseetugrzkn`
+הטבלאות יושבות בפרויקט Supabase הייעודי (`znfjarxqjxseetugrzkn`) עם קידומת `vw_`.
+1. Supabase → הפרויקט → **SQL Editor** → הריצו את `supabase/migrations/001_vw_schema.sql`, ואם כבר הרצתם את 001 בעבר גם את [`supabase/migrations/002_auth_user_fk_on_delete.sql`](supabase/migrations/002_auth_user_fk_on_delete.sql) (מתקן מחיקת משתמש בלוח הבקרה: בלי זה מופיע "Database error deleting user"). שניהם בטוחים להרצה חוזרת.
+2. **Authentication → URL Configuration**: **Site URL** חייב להיות `https://wienergil.github.io/voucher-wallet/` (ברירת המחדל `http://localhost:3000` שוברת קישורי שחזור סיסמה). ב-**Redirect URLs** הוסיפו `https://wienergil.github.io/voucher-wallet/**` (אישור מייל, שחזור סיסמה, וקישורי קסם).
+3. **Authentication → Providers → Email**: המייל החינמי של Supabase מוגבל מאוד (אישור הרשמה ושחזור סיסמה עלולים לא להגיע). מומלץ ליצור את שני המשתמשים דרך **Authentication → Users → Add user** עם **Auto Confirm**, או לכבות את **Confirm email**.
+4. (אופציונלי, BuyMe ניסיוני) `supabase functions deploy vw-buyme-balance --project-ref znfjarxqjxseetugrzkn`
 
 ## התקנה בטלפונים
 **גיל (iPhone):** Safari → הכתובת → שיתוף ⬆️ → "הוספה למסך הבית" → פתיחה מהאייקון → הרשמה/התחברות במייל → "יצירת משק בית חדש" עם סיסמה משפחתית → הגדרות ⚙️ → "הזמנת בן/בת הזוג" → שליחת הקישור.

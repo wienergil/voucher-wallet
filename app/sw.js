@@ -1,7 +1,7 @@
 // App-shell cache. Only same-origin static files are cached; Supabase API traffic is never cached.
-const CACHE = 'vw-v2';
+const CACHE = 'vw-v3';
 const SHELL = ['./', 'index.html', 'styles.css', 'config.js', 'manifest.webmanifest',
-  'js/main.js', 'js/crypto.js', 'js/keystore.js', 'js/issuers.js', 'js/logic.js', 'js/store.js', 'js/ui.js',
+  'js/main.js', 'js/crypto.js', 'js/auth-url.js', 'js/keystore.js', 'js/issuers.js', 'js/logic.js', 'js/store.js', 'js/ui.js',
   'vendor/supabase.js', 'vendor/jsbarcode.min.js', 'vendor/qrcode.js', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });

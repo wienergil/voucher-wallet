@@ -5,7 +5,9 @@ const ERRORS = [
   [/Invalid login credentials/i, 'מייל או סיסמה שגויים'],
   [/Email not confirmed/i, 'צריך לאשר את המייל (בדקו את תיבת הדואר) ואז להתחבר'],
   [/User already registered/i, 'כבר קיים משתמש עם המייל הזה – התחברו במקום להירשם'],
-  [/Password should be/i, 'הסיסמה קצרה מדי (לפחות 6 תווים)'],
+  [/Password should be|New password should be different/i, 'הסיסמה קצרה מדי (לפחות 6 תווים) או זהה לסיסמה הקודמת'],
+  [/same as the old password|should be different/i, 'בחרו סיסמה שונה מהסיסמה הקודמת'],
+  [/Auth session missing|Not authenticated/i, 'פג תוקף השחזור. שלחו קישור חדש מהמסך של שכחתי סיסמה'],
   [/already in a household/i, 'המשתמש כבר שייך למשק בית'],
   [/invalid or expired invite/i, 'קוד ההזמנה לא תקין, כבר נוצל או שפג תוקפו'],
   [/amount exceeds balance/i, 'הסכום גדול מהיתרה בשובר'],
@@ -31,11 +33,18 @@ export class SupabaseStore {
     this.sb = window.supabase.createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true } });
   }
   async getUser() { const { data } = await this.sb.auth.getSession(); return data.session ? data.session.user : null; }
-  onAuthChange(cb) { this.sb.auth.onAuthStateChange((_e, s) => cb(s ? s.user : null)); }
+  onAuthChange(cb) { this.sb.auth.onAuthStateChange((e, sess) => cb(e, sess ? sess.user : null)); }
   async signIn(email, password) { check(await this.sb.auth.signInWithPassword({ email, password })); }
   async signUp(email, password) {
-    const d = check(await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } }));
+    const redirectTo = location.origin + location.pathname;
+    const d = check(await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: redirectTo } }));
     return { needsConfirm: !d.session };
+  }
+  async resetPassword(email) {
+    check(await this.sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname }));
+  }
+  async updatePassword(password) {
+    check(await this.sb.auth.updateUser({ password }));
   }
   async signOut() { await this.sb.auth.signOut(); }
 
@@ -103,9 +112,11 @@ export class DemoStore {
   save(db) { localStorage.setItem(DEMO_KEY, JSON.stringify(db)); this.listeners.forEach((f) => f('vouchers', null)); }
   async getUser() { return this.db().user; }
   onAuthChange(cb) { this.authCb = cb; }
-  async signIn(email) { const db = this.db(); db.users[email] = db.users[email] || uuid(); db.user = { id: db.users[email], email }; this.save(db); this.authCb && this.authCb(db.user); }
+  async signIn(email) { const db = this.db(); db.users[email] = db.users[email] || uuid(); db.user = { id: db.users[email], email }; this.save(db); this.authCb && this.authCb('SIGNED_IN', db.user); }
   async signUp(email, pw) { await this.signIn(email, pw); return { needsConfirm: false }; }
-  async signOut() { const db = this.db(); db.user = null; this.save(db); this.authCb && this.authCb(null); }
+  async resetPassword(email) { if (!String(email || '').includes('@')) throw new Error('Invalid login credentials'); }
+  async updatePassword(password) { if (!password || String(password).length < 6) throw new Error('Password should be at least 6 characters'); }
+  async signOut() { const db = this.db(); db.user = null; this.save(db); this.authCb && this.authCb('SIGNED_OUT', null); }
   async getMembership(userId) {
     const db = this.db();
     const me = db.members.find((m) => m.user_id === userId);

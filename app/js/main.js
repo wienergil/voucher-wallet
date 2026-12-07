@@ -6,6 +6,7 @@ import {
   dueReminders, searchVouchers, formatILS, groupCode, buildIcs, formatDate,
 } from './logic.js';
 import { SupabaseStore, DemoStore, friendlyError } from './store.js';
+import { parseAuthParams, authErrorMessage, clearAuthParams } from './auth-url.js';
 import { $, $$, esc, toast, copyText, openSheet, closeSheet, busy, fmtDateTime } from './ui.js';
 
 const params = new URLSearchParams(location.search);
@@ -25,16 +26,35 @@ if (params.get('join')) sessionStorage.setItem('vw-join', params.get('join').toU
 // ---------------- boot ----------------
 async function boot() {
   if ('serviceWorker' in navigator && !DEMO) navigator.serviceWorker.register('sw.js').catch(() => {});
+  const incoming = parseAuthParams(location.href);
+  const linkError = authErrorMessage(incoming);
+  if (linkError) clearAuthParams();
+
   const C = window.VW_CONFIG || {};
   if (DEMO) S.store = new DemoStore();
   else if (C.SUPABASE_URL && C.SUPABASE_ANON_KEY && window.supabase) S.store = new SupabaseStore(C.SUPABASE_URL, C.SUPABASE_ANON_KEY);
   else return renderFatal('חסרות הגדרות חיבור לשרת (config.js).');
-  S.store.onAuthChange((u) => { if (!u && S.user) { S.user = null; route(); } });
+  S.store.onAuthChange((event, u) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      S.recovery = true;
+      clearAuthParams();
+      renderNewPassword();
+      return;
+    }
+    if (!u && S.user && !S.recovery) { S.user = null; route(); }
+  });
+  if (DEMO && incoming.type === 'recovery') {
+    S.recovery = true;
+    clearAuthParams();
+    return renderNewPassword();
+  }
+  if (linkError) return renderForgot('', linkError);
   await route();
 }
 
 async function route() {
   try {
+    if (S.recovery) return renderNewPassword();
     S.user = await S.store.getUser();
     if (!S.user) return renderAuth();
     S.m = await S.store.getMembership(S.user.id);
@@ -68,6 +88,7 @@ function renderAuth(mode = 'signin', msg = '') {
       ${msg ? `<p class="${msg.startsWith('✓') ? 'ok' : 'error'}">${esc(msg)}</p>` : ''}
       <button class="btn" type="submit">${mode === 'signin' ? 'התחברות' : 'הרשמה'}</button>
     </form>
+    ${mode === 'signin' ? '<button class="link" data-act="forgot">שכחתי סיסמה</button>' : ''}
     <button class="link" data-act="authmode" data-mode="${mode === 'signin' ? 'signup' : 'signin'}">${mode === 'signin' ? 'אין לך משתמש? הרשמה' : 'כבר רשום? התחברות'}</button>
     <p class="fine">סיסמת ההתחברות שונה מהסיסמה המשפחתית שמצפינה את הקודים.</p>
   </div>`, 'narrow');
@@ -83,6 +104,60 @@ function renderAuth(mode = 'signin', msg = '') {
         await route();
       }
     } catch (err) { renderAuth(mode, friendlyError(err)); }
+  };
+}
+
+// ---------------- forgot / new password ----------------
+function renderForgot(email = '', msg = '') {
+  const ok = msg.startsWith('✓');
+  shell(`<div class="center-card card">
+    <div class="logo">🔑</div><h1>שחזור סיסמה</h1>
+    <p class="muted">נשלח קישור למייל. לחצו עליו באותו הטלפון, ואז בחרו סיסמת התחברות חדשה. (זה לא הסיסמה המשפחתית שמפענחת את הקודים.)</p>
+    <form id="forgotForm" class="form" autocomplete="on">
+      <label>מייל<input name="email" type="email" required autocomplete="email" inputmode="email" dir="ltr" value="${esc(email)}" autofocus></label>
+      ${msg ? `<p class="${ok ? 'ok' : 'error'}">${esc(msg)}</p>` : ''}
+      <button class="btn" type="submit">שליחת קישור</button>
+    </form>
+    <button class="link" data-act="authmode" data-mode="signin">חזרה להתחברות</button>
+  </div>`, 'narrow');
+  $('#forgotForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const mail = new FormData(e.target).get('email').trim();
+    const btn = e.target.querySelector('button[type=submit]');
+    busy(btn, true, 'שולח…');
+    try {
+      await S.store.resetPassword(mail);
+      renderForgot(mail, '✓ אם קיים משתמש עם המייל הזה, נשלח קישור. בדקו גם בספאם. אם הקישור הישן פג – זה הקישור החדש.');
+    } catch (err) { renderForgot(mail, friendlyError(err)); }
+  };
+}
+
+function renderNewPassword(msg = '') {
+  shell(`<div class="center-card card">
+    <div class="logo">🔐</div><h1>בחרו סיסמה חדשה</h1>
+    <p class="muted">סיסמת ההתחברות לאפליקציה (לפחות 6 תווים). הסיסמה המשפחתית לא משתנה.</p>
+    <form id="newPassForm" class="form" autocomplete="on">
+      <label>סיסמה חדשה<input name="password" type="password" required minlength="6" autocomplete="new-password" dir="ltr" autofocus></label>
+      <label>שוב, לאימות<input name="password2" type="password" required minlength="6" autocomplete="new-password" dir="ltr"></label>
+      ${msg ? `<p class="error">${esc(msg)}</p>` : ''}
+      <button class="btn" type="submit">שמירת סיסמה חדשה</button>
+    </form>
+    <button class="link" data-act="cancel-recovery">ביטול והתחברות מחדש</button>
+  </div>`, 'narrow');
+  $('#newPassForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const pw = f.get('password');
+    if (pw !== f.get('password2')) return renderNewPassword('הסיסמאות לא תואמות');
+    if (pw.length < 6) return renderNewPassword('הסיסמה צריכה לפחות 6 תווים');
+    const btn = e.target.querySelector('button[type=submit]');
+    busy(btn, true, 'שומר…');
+    try {
+      await S.store.updatePassword(pw);
+      S.recovery = false;
+      toast('הסיסמה עודכנה', 'ok');
+      await route();
+    } catch (err) { renderNewPassword(friendlyError(err)); }
   };
 }
 
@@ -552,6 +627,15 @@ document.addEventListener('click', async (e) => {
   switch (act) {
     case 'reload': return location.reload();
     case 'authmode': return renderAuth(el.dataset.mode);
+    case 'forgot': {
+      const mail = document.querySelector('#authForm input[name=email]')?.value || '';
+      return renderForgot(mail.trim());
+    }
+    case 'cancel-recovery':
+      S.recovery = false;
+      try { await S.store.signOut(); } catch { /* ignore */ }
+      S.user = null;
+      return renderAuth('signin');
     case 'signout': if (S.unsub) S.unsub(); closeSheet(); await S.store.signOut(); S.user = null; return route();
     case 'close': return closeSheet();
     case 'open': return openDetail(id);

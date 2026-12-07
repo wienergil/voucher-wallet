@@ -12,7 +12,7 @@ create table if not exists public.vw_households (
   kdf_salt text not null,            -- PBKDF2 salt (not secret)
   kdf_iterations int not null check (kdf_iterations >= 100000),
   key_check text not null,           -- ciphertext of a constant, used to verify the passphrase
-  created_by uuid not null default auth.uid() references auth.users(id),
+  created_by uuid default auth.uid() references auth.users(id) on delete set null,
   created_at timestamptz not null default now()
 );
 
@@ -27,9 +27,9 @@ create table if not exists public.vw_members (
 create table if not exists public.vw_invites (
   code text primary key,
   household_id uuid not null references public.vw_households(id) on delete cascade,
-  created_by uuid not null references auth.users(id),
+  created_by uuid default auth.uid() references auth.users(id) on delete set null,
   expires_at timestamptz not null default now() + interval '7 days',
-  used_by uuid references auth.users(id),
+  used_by uuid references auth.users(id) on delete set null,
   used_at timestamptz
 );
 
@@ -43,9 +43,9 @@ create table if not exists public.vw_vouchers (
   balance numeric(10,2) not null check (balance >= 0),
   expiry date,
   status text not null default 'active' check (status in ('active','used')),
-  created_by uuid not null default auth.uid() references auth.users(id),
+  created_by uuid default auth.uid() references auth.users(id) on delete set null,
   created_at timestamptz not null default now(),
-  updated_by uuid default auth.uid() references auth.users(id),
+  updated_by uuid default auth.uid() references auth.users(id) on delete set null,
   updated_at timestamptz not null default now()
 );
 create index if not exists vw_vouchers_household_idx on public.vw_vouchers (household_id, status, expiry);
@@ -57,7 +57,7 @@ create table if not exists public.vw_voucher_events (
   kind text not null check (kind in ('created','spent','balance_set','used_up','restored','edited','balance_checked')),
   amount numeric(10,2),
   balance_after numeric(10,2),
-  actor uuid not null default auth.uid() references auth.users(id),
+  actor uuid default auth.uid() references auth.users(id) on delete set null,
   created_at timestamptz not null default now()
 );
 create index if not exists vw_events_voucher_idx on public.vw_voucher_events (voucher_id, created_at desc);

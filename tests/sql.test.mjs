@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
 const MIGRATION = readFileSync(new URL('../supabase/migrations/001_vw_schema.sql', import.meta.url), 'utf8');
+const MIGRATION2 = readFileSync(new URL('../supabase/migrations/002_auth_user_fk_on_delete.sql', import.meta.url), 'utf8');
 const U = { gil: '00000000-0000-0000-0000-00000000000a', wife: '00000000-0000-0000-0000-00000000000b', stranger: '00000000-0000-0000-0000-00000000000c' };
 const H = '11111111-1111-1111-1111-111111111111';
 const H2 = '22222222-2222-2222-2222-222222222222';
@@ -27,6 +28,8 @@ async function setup() {
   `);
   await db.exec(MIGRATION);
   await db.exec(MIGRATION); // idempotent re-run
+  await db.exec(MIGRATION2);
+  await db.exec(MIGRATION2);
   return db;
 }
 
@@ -86,5 +89,40 @@ test('households, invites, RLS isolation and atomic spend', async () => {
   assert.ok(anon instanceof Error, 'anon has no table access');
   const anonRpc = await db.transaction(async (tx) => { await tx.exec('set local role anon'); return tx.query(`select vw_create_invite('${H}')`).catch((e) => e); });
   assert.ok(anonRpc instanceof Error && /permission denied/.test(anonRpc.message), 'anon cannot call RPCs');
+  await db.close();
+});
+
+test('deleting an auth user succeeds: members cascade, audit FKs become null, data remains', async () => {
+  const db = await setup();
+  await as(db, U.gil, `select vw_create_household($1, 'משפחת וינר', 'גיל', 'salt', 600000, 'v1.a.b')`, [H]);
+  const [{ vw_create_invite: code }] = await as(db, U.gil, 'select vw_create_invite($1)', [H]);
+  await as(db, U.wife, `select vw_join_household($1, 'אשתי')`, [code]);
+  await as(db, U.gil, `insert into vw_vouchers (id, household_id, issuer, label, secret_ct, original_amount, balance)
+                       values ($1, $2, 'buyme', 'בדיקה', 'v1.iv.ct', 100, 100)`, [V1, H]);
+  await as(db, U.wife, 'select * from vw_spend($1, 20)', [V1]);
+
+  await db.exec('reset role');
+  await db.query(`delete from auth.users where id = $1`, [U.wife]);
+
+  const members = await db.query('select user_id from vw_members where household_id = $1', [H]);
+  assert.deepEqual(members.rows.map((r) => r.user_id), [U.gil], 'wife membership is removed');
+  const leftoverActor = await db.query('select id from vw_voucher_events where actor = $1', [U.wife]);
+  assert.equal(leftoverActor.rows.length, 0, 'wife no longer referenced as actor');
+  const events = await db.query('select kind, actor from vw_voucher_events where voucher_id = $1', [V1]);
+  assert.ok(events.rows.some((e) => e.kind === 'spent' && e.actor === null), 'spend history kept with null actor');
+  const vouchers = await db.query('select id from vw_vouchers where household_id = $1', [H]);
+  assert.equal(vouchers.rows.length, 1, 'voucher survives');
+  const invites = await db.query('select created_by, used_by from vw_invites where household_id = $1', [H]);
+  assert.equal(invites.rows[0].created_by, U.gil);
+  assert.equal(invites.rows[0].used_by, null, 'used_by is cleared');
+
+  await db.query(`delete from auth.users where id = $1`, [U.gil]);
+  const h = await db.query('select id, created_by from vw_households where id = $1', [H]);
+  assert.equal(h.rows.length, 1);
+  assert.equal(h.rows[0].created_by, null, 'household remains after creator is deleted');
+  const mem = await db.query('select * from vw_members where household_id = $1', [H]);
+  assert.equal(mem.rows.length, 0);
+  const v = await db.query('select created_by, updated_by from vw_vouchers where id = $1', [V1]);
+  assert.equal(v.rows[0].created_by, null);
   await db.close();
 });
